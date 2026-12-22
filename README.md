@@ -60,4 +60,4 @@ The application has five permission roles across three broad interface experienc
 - Faculty — proposal review and event publishing
 - Welfare, Director, and Events Office — sequential administrative review stages
 
-The FastAPI service and the Book-It events service currently run as separate authenticated services. A deployment must configure both PostgreSQL connections and start both APIs before all landing-page choices work.
+The FastAPI service and the Book-It events service currently run as separate authenticated services. A deployment must configure both PostgreSQL connections and start both APIs before all landing-page choices work.done
