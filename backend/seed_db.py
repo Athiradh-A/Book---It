@@ -5,7 +5,8 @@ import os
 from pathlib import Path
 from sqlalchemy.orm import Session
 from app.db.session import engine, SessionLocal, Base
-from app.models.models import Building, Room, Equipment, RoomEquipment, User, Timetable, Booking, BookingHold, EventRequest
+from app.core.security import get_password_hash
+from app.models.models import Building, Room, Equipment, RoomEquipment, User, Role, UserRole, Faculty, Timetable, Booking, BookingHold, EventRequest, Amenity
 
 # Load .env
 env_path = Path(__file__).resolve().parent.parent / ".env"
@@ -19,9 +20,9 @@ def import_timetable_csv(db: Session):
         print(f"CSV file not found at {csv_path}")
         return
 
-    # Define semester dates for the dataset
-    semester_start = datetime(2026, 1, 1)
-    semester_end = datetime(2026, 12, 31)
+    # Define semester dates for the dataset (multi-year window so live bookings work)
+    semester_start = datetime(2025, 1, 1)
+    semester_end = datetime(2030, 12, 31)
 
     # Exact timings for the 11 slots
     slot_timings = {
@@ -91,17 +92,31 @@ def seed_data():
         db.add_all(buildings)
         db.commit()
 
-        # 0. Create a Default User (Crucial for bypassing login and booking)
-        default_user = User(
-            username="admin",
-            email="admin@college.edu",
-            hashed_password="hashed_password_here",
-            full_name="Admin User",
-            is_active=True
-        )
-        db.add(default_user)
+        # 0. Create workflow roles & default accounts
+        role_names = ["STUDENT", "FACULTY", "WELFARE", "DIRECTOR", "EVENTS", "ADMIN"]
+        roles = {name: Role(name=name) for name in role_names}
+        db.add_all(roles.values())
         db.commit()
-        print(f"Default user created with ID: {default_user.id}")
+
+        demo_password = os.getenv("BOOKIT_DEMO_PASSWORD", "BookItDemo123!")
+        hashed_pw = get_password_hash(demo_password)
+        accounts = [
+            ("student", "student@campusroom.edu", "Demo Student", "STUDENT"),
+            ("faculty", "faculty@campusroom.edu", "Demo Faculty", "FACULTY"),
+            ("welfare", "welfare@campusroom.edu", "Student Welfare", "WELFARE"),
+            ("director", "director@campusroom.edu", "Campus Director", "DIRECTOR"),
+            ("events", "events@campusroom.edu", "Events Office", "EVENTS"),
+            ("admin", "admin@campusroom.edu", "Book-It Administrator", "ADMIN"),
+        ]
+        for username, email, full_name, role_name in accounts:
+            u = User(username=username, email=email, hashed_password=hashed_pw, full_name=full_name, is_active=True)
+            db.add(u)
+            db.flush()
+            db.add(UserRole(user_id=u.id, role_id=roles[role_name].id))
+            if role_name == "FACULTY":
+                db.add(Faculty(user_id=u.id, department="General"))
+        db.commit()
+        print("Created workflow accounts (student, faculty, welfare, director, events, admin).")
 
         # 2. Create Equipment
         equipment_list = [
@@ -142,7 +157,17 @@ def seed_data():
                 if random.random() > 0.9: db.add(RoomEquipment(room_id=room.id, equipment_id=equipment_list[3].id))
         db.commit()
 
-        # 5. Import the official timetable CSV
+        # 5. Seed sample Amenities
+        sample_amenities = [
+            Amenity(name="4K Laser Projector Kit", category="AV Equipment", description="Portable projector with HDMI & wireless receiver", resource_kind="EQUIPMENT", quantity=5, location="Media Desk - MAB", requires_approval=False),
+            Amenity(name="Wireless Lapel Mic Set", category="AV Equipment", description="Dual-channel UHF wireless microphone kit", resource_kind="EQUIPMENT", quantity=8, location="Media Desk - MAB", requires_approval=False),
+            Amenity(name="Robotics & Prototyping Lab", category="Labs", description="3D printers, soldering stations, and oscilloscopes", resource_kind="SPACE", quantity=1, capacity=25, location="ENG-204", requires_approval=True),
+            Amenity(name="Podcast & Recording Studio", category="Studios", description="Sound-treated booth with 4 XLR mics and mixer", resource_kind="SPACE", quantity=1, capacity=6, location="ART-108", requires_approval=True),
+        ]
+        db.add_all(sample_amenities)
+        db.commit()
+
+        # 6. Import the official timetable CSV
         import_timetable_csv(db)
 
         print(f"Successfully seeded the database with {len(all_rooms)} rooms and timetable!")
